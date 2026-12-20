@@ -39,6 +39,7 @@ class UploadTests(unittest.TestCase):
                     self.assertEqual(status, 200)
                     return json.loads(payload)
 
+                self.assertEqual(request("GET", "/api/uploads"), (200, b"[]"))
                 first = prepare()
                 self.assertEqual(first["name"], "data.csv")
                 self.assertEqual(request("PUT", first["url"], b"a,b\n1,2\n")[0], 201)
@@ -46,6 +47,14 @@ class UploadTests(unittest.TestCase):
                 second = prepare()
                 self.assertEqual(second["name"], "data+1.csv")
                 self.assertEqual(request("PUT", second["url"], b"a,b\n3,4\n")[0], 201)
+                (Path(directory) / "link").symlink_to(Path(directory) / "data.csv")
+                self.assertEqual(request("GET", "/api/uploads/link")[0], 404)
+                self.assertEqual(request("GET", "/api/uploads/..%2Fsecret")[0], 400)
+                self.assertEqual(json.loads(request("GET", "/api/uploads")[1]), [
+                    {"name": "data+1.csv", "base": "data.csv", "revision": 1},
+                    {"name": "data.csv", "base": "data.csv", "revision": 0},
+                ])
+                self.assertEqual(request("GET", second["url"]), (200, b"a,b\n3,4\n"))
                 self.assertEqual((Path(directory) / "data.csv").read_bytes(), b"a,b\n1,2\n")
                 self.assertEqual((Path(directory) / "data+1.csv").read_bytes(), b"a,b\n3,4\n")
                 self.assertEqual(request("POST", "/api/uploads/prepare", b'{"name":"../secret"}')[0], 400)
@@ -58,8 +67,11 @@ class UploadTests(unittest.TestCase):
         env = {"AWSDUCK_S3_ENDPOINT": "https://objects.example.test",
                "AWSDUCK_S3_BUCKET": "bucket", "AWSDUCK_S3_REGION": "us-east-1",
                "AWS_ACCESS_KEY_ID": "test-access", "AWS_SECRET_ACCESS_KEY": "test-secret"}
-        with patch.dict(os.environ, env):
+        with patch.dict(os.environ, env, clear=True):
             storage = S3Storage()
+            read = urlsplit(storage.presign("a +1.csv", "GET", 600)["url"])
+            self.assertEqual(read.path, "/bucket/uploads/a%20%2B1.csv")
+            self.assertEqual(parse_qs(read.query)["X-Amz-SignedHeaders"], ["host"])
             with patch.object(storage, "_list_keys", return_value={"uploads/data.csv"}):
                 result = storage.prepare("data.csv")
         url = urlsplit(result["url"])
@@ -87,7 +99,7 @@ class UploadTests(unittest.TestCase):
             def read(self):
                 return xml
 
-        with patch.dict(os.environ, env), patch("backend.uploads.urllib.request.urlopen", return_value=Response()) as urlopen:
+        with patch.dict(os.environ, env, clear=True), patch("backend.uploads.urllib.request.urlopen", return_value=Response()) as urlopen:
             keys = S3Storage()._list_keys()
         self.assertEqual(keys, {"uploads/data.csv"})
         request = urlopen.call_args.args[0]

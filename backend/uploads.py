@@ -132,21 +132,25 @@ class S3Storage:
     def prepare(self, name: str) -> dict:
         keys = self._list_keys()
         selected = next_name(name, lambda candidate: self.key(candidate) in keys)
+        return self.presign(selected, "PUT", EXPIRY_SECONDS)
+
+    def presign(self, selected: str, method: str, expiry: int) -> dict:
+        headers = {"If-None-Match": "*"} if method == "PUT" else {}
+        signed = {"host": self.host, **{k.lower(): v for k, v in headers.items()}}
         timestamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        path = self._path(self.key(selected))
+        path = self._path(self.key(valid_name(selected)))
         scope = self._scope(timestamp[:8])
         pairs = [("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
                  ("X-Amz-Credential", f"{self.access}/{scope}"),
-                 ("X-Amz-Date", timestamp), ("X-Amz-Expires", str(EXPIRY_SECONDS)),
-                 ("X-Amz-SignedHeaders", "host;if-none-match")]
+                 ("X-Amz-Date", timestamp), ("X-Amz-Expires", str(expiry)),
+                 ("X-Amz-SignedHeaders", ";".join(sorted(signed)))]
         if self.token:
             pairs.append(("X-Amz-Security-Token", self.token))
-        _, signature = self._request_signature("PUT", path, pairs,
-                                               {"host": self.host, "if-none-match": "*"},
+        _, signature = self._request_signature(method, path, pairs, signed,
                                                "UNSIGNED-PAYLOAD", timestamp)
         pairs.append(("X-Amz-Signature", signature))
         return {"name": selected, "url": self.origin + path + "?" + self._canonical_query(pairs),
-                "headers": {"If-None-Match": "*"}, "expires_in": EXPIRY_SECONDS}
+                "headers": headers, "expires_in": expiry}
 
 
 def prepare_upload(name: str) -> dict:
@@ -182,3 +186,28 @@ def save_local(name: str, stream, length: int) -> None:
         if created and path.exists():
             path.unlink()
         raise
+
+
+def list_uploads() -> list[dict]:
+    if storage_mode() == "s3":
+        storage = S3Storage()
+        prefix = storage.key("")
+        names = [key[len(prefix):] for key in storage._list_keys() if key.startswith(prefix)]
+    else:
+        directory = local_dir()
+        if not directory.exists():
+            return []
+        names = [p.name for p in directory.iterdir() if not p.is_symlink() and p.is_file()]
+
+    files = []
+    for name in names:
+        try:
+            valid_name(name)
+        except ValueError:
+            continue
+        stem, suffix = os.path.splitext(name)
+        match = re.fullmatch(r"(.+)\+([1-9][0-9]*)", stem)
+        base = match[1] + suffix if match else name
+        revision = int(match[2]) if match else 0
+        files.append({"name": name, "base": base, "revision": revision})
+    return sorted(files, key=lambda f: (f["base"], -f["revision"]))

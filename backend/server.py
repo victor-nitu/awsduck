@@ -10,6 +10,8 @@ Routes:
                          (application/octet-stream); 400 + error text on bad SQL
 """
 
+import os
+import shutil
 import html
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,6 +64,26 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, path.read_bytes(), ctype)
 
     # -- routes ----------------------------------------------------------
+    def send_upload(self, name):
+        uploads.valid_name(name)
+        if uploads.storage_mode() == "s3":
+            target = uploads.S3Storage().presign(name, "GET", 600)
+            self.send_response(302)
+            self.send_header("Location", target["url"])
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        path = uploads.local_dir() / name
+        if path.is_symlink() or not path.is_file():
+            raise FileNotFoundError
+        with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as source:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", "attachment")
+            self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+            self.end_headers()
+            shutil.copyfileobj(source, self.wfile)
+
     def do_GET(self):
         if self.path == "/":
             self._send_file(FRONTEND / "index.html")
@@ -69,6 +91,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(FRONTEND / "style.css")
         elif self.path.startswith("/static/"):
             self._send_file(FRONTEND / self.path.lstrip("/"))
+        elif self.path == "/api/uploads" or self.path.startswith("/api/uploads/"):
+            try:
+                if self.path == "/api/uploads":
+                    self._send(200, json.dumps(uploads.list_uploads()).encode(), "application/json")
+                else:
+                    self.send_upload(unquote(self.path[len("/api/uploads/"):], errors="strict"))
+            except FileNotFoundError:
+                self._send(404, b"File not found", "text/plain")
+            except ValueError:
+                self._send(400, b"Invalid filename or storage configuration", "text/plain")
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception:
+                self._send(502, b"Could not access upload storage", "text/plain")
         elif self.path == "/api/schema":
             try:
                 if self.headers.get("HX-Request"):
