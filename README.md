@@ -42,6 +42,8 @@ make run    # or: uv run python3 -m backend.server  ->  http://127.0.0.1:8000
 |---|---|---|
 | `/api/schema` | GET | JSON column list of `sample` (HTML fragment when `HX-Request` header present) |
 | `/api/sql` | POST | Body = raw SQL, executed read-only; returns result as parquet bytes. 400 + error text on bad SQL |
+| `/api/uploads` | GET | Lists filenames, base names and numeric revisions |
+| `/api/uploads/<name>` | GET | Streams local bytes or redirects to a signed S3 GET URL valid for 10 minutes |
 | `/api/uploads/prepare` | POST | JSON `{ "name": "file.csv" }`; chooses a free revision and returns an upload URL and headers |
 | `/api/uploads/<name>` | PUT | Local mode only; streams a file to `uploads/` with exclusive creation |
 
@@ -69,17 +71,33 @@ For S3-compatible storage, set these environment variables on the **server**:
 | `AWS_SECRET_ACCESS_KEY` | Server-side secret key |
 | `AWS_SESSION_TOKEN` | Optional session token |
 
-The credentials stay on the server. They need `ListBucket` for the configured
-prefix and `PutObject` for its objects. The bucket must allow browser CORS from
-the app origin for `PUT`, including the `If-None-Match` and `Content-Type`
+The signing secret stays on the server. The server needs `ListBucket` for the configured
+prefix and both `PutObject` and `GetObject` for its objects. The bucket must allow browser CORS from
+the app origin for `GET` and `PUT`, including the `If-None-Match` and `Content-Type`
 request headers. The browser sends `If-None-Match: *` to prevent an existing
 revision from being overwritten. The S3-compatible service must support this
 conditional PUT behavior. Presigned URLs expire after 7200 seconds.
 
+## Query an upload
+
+Choose a revision under **Uploaded files** and click **Load into DuckDB**.
+The browser downloads the entire file into memory, infers its schema and
+shows up to 500 rows. Use **Run on client** with SQL such as
+`SELECT count(*) FROM uploaded`. Loading another revision replaces
+`uploaded` and preserves custom SQL and the separate server result table.
+Reloading the page clears both browser tables.
+
+DuckDB reads Parquet, JSON, JSONL and NDJSON by extension and tries
+delimited text for other files, including CSV and TSV. A trailing `+N`
+before the extension identifies a revision, even in an original filename.
+
+Run `uv run python -m unittest discover -s tests` for the HTTP and storage
+tests and `node frontend/test-import.mjs` for browser engine imports.
+
 ## How querying works
 
-1. Page load fetches only the schema via HTMX.
+1. Page load fetches the sample schema via HTMX and the upload list.
 2. **Run on server** sends the SQL to `POST /api/sql`; the parquet result is
    registered in duckdb-wasm as table `result` and rendered (max 500 rows).
-3. **Run on client** executes SQL against `result` inside duckdb-wasm and
+3. **Run on client** executes SQL against `uploaded` or `result` inside duckdb-wasm and
    replaces the displayed table (the `result` table itself is untouched).
