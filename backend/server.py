@@ -1,0 +1,110 @@
+"""Local HTTP adapter (stdlib only). Run with: python3 -m backend.server
+
+Routes:
+    GET  /            -> frontend/index.html
+    GET  /style.css   -> frontend/style.css
+    GET  /static/*    -> frontend/static/*          (esbuild output, duckdb-wasm assets)
+    GET  /api/schema  -> JSON column list of `sample`; HTML fragment when the
+                         HX-Request header is present (HTMX content negotiation)
+    POST /api/sql     -> body is raw SQL; response is the result as parquet bytes
+                         (application/octet-stream); 400 + error text on bad SQL
+"""
+
+import html
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import query, schema
+
+ROOT = Path(__file__).resolve().parent.parent
+FRONTEND = ROOT / "frontend"
+HOST, PORT = "127.0.0.1", 8000
+
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".parquet": "application/octet-stream",
+    ".json": "application/json",
+}
+
+
+def schema_fragment() -> str:
+    """HTML fragment listing columns, for HTMX swaps."""
+    items = "".join(
+        f"<li><code>{html.escape(c['name'])}</code> "
+        f"<span class='type'>{html.escape(c['type'])}</span></li>"
+        for c in schema.get_schema()
+    )
+    return f"<ul class='schema-list'>{items}</ul>"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):  # quieter logs
+        print(f"{self.address_string()} - {fmt % args}")
+
+    # -- helpers ---------------------------------------------------------
+    def _send(self, code: int, body: bytes, content_type: str):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path: Path):
+        if not path.is_file() or ".." in path.parts:
+            self._send(404, b"not found", "text/plain")
+            return
+        ctype = CONTENT_TYPES.get(path.suffix, "application/octet-stream")
+        self._send(200, path.read_bytes(), ctype)
+
+    # -- routes ----------------------------------------------------------
+    def do_GET(self):
+        if self.path == "/":
+            self._send_file(FRONTEND / "index.html")
+        elif self.path == "/style.css":
+            self._send_file(FRONTEND / "style.css")
+        elif self.path.startswith("/static/"):
+            self._send_file(FRONTEND / self.path.lstrip("/"))
+        elif self.path == "/api/schema":
+            try:
+                if self.headers.get("HX-Request"):
+                    self._send(200, schema_fragment().encode(), "text/html; charset=utf-8")
+                else:
+                    self._send(200, schema.to_json().encode(), "application/json")
+            except Exception as e:
+                self._send(500, str(e).encode(), "text/plain")
+        else:
+            self._send(404, b"not found", "text/plain")
+
+    def do_POST(self):
+        if self.path == "/api/sql":
+            length = int(self.headers.get("Content-Length", 0))
+            sql = self.rfile.read(length).decode("utf-8")
+            try:
+                parquet = query.run_query(sql)
+            except Exception as e:
+                self._send(400, str(e).encode(), "text/plain; charset=utf-8")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header(
+                "Content-Disposition", 'attachment; filename="result.parquet"'
+            )
+            self.send_header("Content-Length", str(len(parquet)))
+            self.end_headers()
+            self.wfile.write(parquet)
+        else:
+            self._send(404, b"not found", "text/plain")
+
+
+def main():
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"awsduck listening on http://{HOST}:{PORT}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

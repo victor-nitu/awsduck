@@ -1,0 +1,15 @@
+{
+  "name": "awsduck-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "esbuild app.js --bundle --outfile=static/bundle.js && node copy-duckdb-assets.js"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "^1.29.0",
+    "htmx.org": "^2.0.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>awsduck</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/static/bundle.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>awsduck</h1>
+    <span id="duck-status">starting client-side duckdb…</span>
+  </header>
+
+  <section class="card">
+    <h2>Table <code>sample</code> — schema</h2>
+    <div id="schema-list" hx-get="/api/schema" hx-trigger="load" hx-swap="innerHTML">
+      loading schema…
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Server query <span class="hint">(runs on the backend, result loaded into duckdb-wasm as <code>result</code>)</span></h2>
+    <textarea id="sql-server" rows="4" spellcheck="false">SELECT * FROM sample LIMIT 10</textarea>
+    <button id="run-server">Run on server</button>
+  </section>
+
+  <section class="card">
+    <h2>Client query <span class="hint">(runs in duckdb-wasm against <code>result</code>)</span></h2>
+    <textarea id="sql-client" rows="4" spellcheck="false">SELECT * FROM result LIMIT 10</textarea>
+    <button id="run-client">Run on client</button>
+  </section>
+
+  <div id="error" class="error" hidden></div>
+
+  <section class="card">
+    <h2>Results <span id="results-note" class="hint"></span></h2>
+    <div id="results"><p class="hint">no results yet</p></div>
+  </section>
+</body>
+</html>

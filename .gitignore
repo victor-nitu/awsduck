@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+node_modules/
+frontend/static/
+data/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+uploads/

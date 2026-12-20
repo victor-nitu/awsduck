@@ -1,0 +1,11 @@
+[project]
+name = "awsduck"
+version = "0.1.0"
+description = "Vanilla-stdlib Python backend + HTMX frontend with browser-side DuckDB-WASM"
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.0",
+]
+
+[tool.uv]
+package = false
