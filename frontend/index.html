@@ -29,6 +29,18 @@
     <progress id="upload-progress" max="100" value="0" hidden></progress>
   </section>
 
+  <section class="card">
+    <h2>Uploaded files</h2>
+    <div class="picker">
+      <select aria-label="File and revision" id="revision"></select>
+      <button id="refresh-files" type="button">Refresh</button>
+      <button id="load-file" type="button" disabled>Load into DuckDB</button>
+    </div>
+    <p class="hint" id="file-status" role="status"></p>
+    <strong id="active-file"></strong>
+    <ul class="schema-list" id="file-schema"></ul>
+  </section>
+
   <dialog id="upload-dialog">
     <h2>Confirm upload</h2>
     <p id="preview-file-name"></p>
@@ -47,7 +59,7 @@
   </section>
 
   <section class="card">
-    <h2>Client query <span class="hint">(runs in duckdb-wasm against <code>result</code>)</span></h2>
+    <h2>Client query <span class="hint">(use <code>uploaded</code> for the loaded file or <code>result</code> for server results)</span></h2>
     <textarea id="sql-client" rows="4" spellcheck="false">SELECT * FROM result LIMIT 10</textarea>
     <button id="run-client">Run on client</button>
   </section>

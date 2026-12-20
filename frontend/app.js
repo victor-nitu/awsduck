@@ -1,5 +1,6 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import "htmx.org";
+import { importUpload } from "./import-upload.mjs";
 import { initUploader } from "./uploader.js";
 
 const ROW_CAP = 500;
@@ -17,7 +18,7 @@ const BUNDLES = {
 
 let db = null;
 let conn = null;
-let hasResult = false;
+
 
 async function initDuck() {
   const bundle = await duckdb.selectBundle(BUNDLES);
@@ -93,7 +94,7 @@ async function runServerQuery() {
     await conn.query(
       "CREATE OR REPLACE TABLE result AS SELECT * FROM read_parquet('result.parquet')"
     );
-    hasResult = true;
+
     await renderFromSQL("SELECT * FROM result");
   } catch (e) {
     showError(String(e));
@@ -102,10 +103,6 @@ async function runServerQuery() {
 
 async function runClientQuery() {
   clearError();
-  if (!hasResult) {
-    showError("run a server query first to load data into the client-side duckdb");
-    return;
-  }
   const sql = document.getElementById("sql-client").value;
   try {
     await renderFromSQL(sql);
@@ -115,13 +112,89 @@ async function runClientQuery() {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  initUploader(() => ({ db, conn }));
+  initUploader(() => ({ db, conn }), refreshFiles);
+  document.getElementById("refresh-files").onclick = () => refreshFiles();
+  loadButton.onclick = loadFile;
+  refreshFiles();
   document.getElementById("run-server").addEventListener("click", runServerQuery);
   document.getElementById("run-client").addEventListener("click", runClientQuery);
   try {
     await initDuck();
+    updateLoadButton();
     document.getElementById("duck-status").textContent = "client-side duckdb ready";
   } catch (e) {
     showError("failed to start duckdb-wasm: " + e);
   }
 });
+
+
+const picker = document.getElementById("revision");
+const loadButton = document.getElementById("load-file");
+const fileStatus = document.getElementById("file-status");
+let refreshing = 0;
+let loading = false;
+
+function updateLoadButton() {
+  loadButton.disabled = !conn || !picker.value || loading;
+}
+
+async function refreshFiles(preferred = picker.value) {
+  const request = ++refreshing;
+  try {
+    const response = await fetch("/api/uploads", { cache: "no-store" });
+    if (!response.ok) throw new Error(await response.text());
+    const files = await response.json();
+    if (request !== refreshing) return;
+    picker.replaceChildren();
+    let group;
+    for (const { base, revision, name } of files) {
+      if (!group || group.label !== base) {
+        group = document.createElement("optgroup");
+        group.label = base;
+        picker.append(group);
+      }
+      group.append(new Option(name + (revision ? " · Revision " + revision : " · Original"), name));
+    }
+    if (files.some(file => file.name === preferred)) picker.value = preferred;
+    if (!loading) fileStatus.textContent = files.length
+      ? "Select a revision to inspect its columns and preview rows."
+      : "No files yet. Upload a file above to get started.";
+    updateLoadButton();
+  } catch (error) {
+    if (request === refreshing) fileStatus.textContent = error.message;
+  }
+}
+
+async function loadFile() {
+  const name = picker.value;
+  loading = picker.disabled = true;
+  updateLoadButton();
+  clearError();
+  fileStatus.textContent = `Loading ${name}…`;
+  try {
+    const response = await fetch("/api/uploads/" + encodeURIComponent(name), { cache: "no-store" });
+    if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}). Refresh the file list and retry.`);
+    const columns = await importUpload(db, conn, name, new Uint8Array(await response.arrayBuffer()));
+    document.getElementById("active-file").textContent = `uploaded · ${name}`;
+    document.getElementById("file-schema").replaceChildren(...columns.map(([field, type]) => {
+      const item = document.createElement("li");
+      const label = document.createElement("code");
+      label.textContent = field;
+      const detail = document.createElement("span");
+      detail.className = "type";
+      detail.textContent = type;
+      item.append(label, detail);
+      return item;
+    }));
+    const sql = "SELECT * FROM uploaded";
+    const editor = document.getElementById("sql-client");
+    if (editor.value === editor.defaultValue) editor.value = sql;
+    fileStatus.textContent = "Loaded. Query uploaded in the client editor below.";
+    await renderFromSQL(sql);
+  } catch (error) {
+    fileStatus.textContent = error.message;
+  } finally {
+    loading = picker.disabled = false;
+    updateLoadButton();
+  }
+}

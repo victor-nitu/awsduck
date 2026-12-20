@@ -52,7 +52,7 @@ function sendFile(file, target, progress) {
   });
 }
 
-export function initUploader(getDuck) {
+export function initUploader(getDuck, onUploaded) {
   const fileInput = document.getElementById("upload-file");
   const dialog = document.getElementById("upload-dialog");
   const status = document.getElementById("upload-status");
@@ -98,6 +98,7 @@ export function initUploader(getDuck) {
           progress.value = 100;
           status.textContent = `Uploaded ${target.name}`;
           dialog.close();
+          onUploaded(target.name);
           fileInput.value = "";
           selected = null;
           return;

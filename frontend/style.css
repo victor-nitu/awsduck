@@ -135,3 +135,18 @@ th, td {
 
 th { background: var(--bg); position: sticky; top: 0; }
 tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.03); }
+
+.picker { display: flex; flex-wrap: wrap; gap: .6rem; }
+.picker button { margin: 0; }
+.picker select {
+  flex: 1 1 16rem;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: .5rem;
+}
+#refresh-files { background: var(--border); }
+#file-schema:empty { display: none; }
+#file-schema, #active-file, #file-status { overflow-wrap: anywhere; }
