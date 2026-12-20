@@ -101,3 +101,32 @@ tests and `node frontend/test-import.mjs` for browser engine imports.
    registered in duckdb-wasm as table `result` and rendered (max 500 rows).
 3. **Run on client** executes SQL against `uploaded` or `result` inside duckdb-wasm and
    replaces the displayed table (the `result` table itself is untouched).
+
+## Synthetic loan fixtures
+
+Choose either file from `fixtures/` in the uploader. Both are committed
+Parquet files generated from a fixed seed without real borrower information.
+
+| File | Rows | Grain |
+|---|---:|---|
+| `loan_origination.parquet` | 1,500 | One US fixed-rate installment loan per `loan_id`, originated January 2022 through November 2025 |
+| `loan_performance.parquet` | 29,081 | One row per `loan_id` and `reporting_date`, starting the following month through payoff, charge-off or December 2025 |
+
+Money is in USD. Rates and debt-to-income ratios are percentage points.
+The simulation uses 30-day delinquency buckets, applies payments to the
+oldest outstanding installments and charges off remaining principal at
+120 days. It includes catch-up payments and early payoffs.
+
+The browser loads one file at a time. To join both directly in DuckDB
+from the repository root, run
+
+```sql
+SELECT o.purpose, p.status, count(*) AS loans, sum(p.ending_balance) AS balance
+FROM 'fixtures/loan_origination.parquet' o
+JOIN 'fixtures/loan_performance.parquet' p USING (loan_id)
+WHERE p.reporting_date = DATE '2025-12-31'
+GROUP BY o.purpose, p.status
+ORDER BY o.purpose, p.status;
+```
+
+Regenerate both files with `uv run python fixtures/generate.py`.

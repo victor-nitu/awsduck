@@ -1,3 +1,4 @@
+let previewId = 0;
 const PREVIEW_LINES = 5;
 const PREVIEW_BYTES = 256 * 1024;
 
@@ -6,8 +7,14 @@ async function preview(file, getDuck) {
   if (file.name.toLowerCase().endsWith(".parquet")) {
     const { db, conn } = getDuck();
     if (!db || !conn) throw new Error("DuckDB is still starting. Try again in a moment.");
-    await db.registerFileBuffer("__upload_preview.parquet", new Uint8Array(await file.arrayBuffer()));
-    const result = await conn.query("SELECT * FROM read_parquet('__upload_preview.parquet') LIMIT 5");
+    const path = `__upload_preview_${++previewId}.parquet`;
+    await db.registerFileBuffer(path, new Uint8Array(await file.arrayBuffer()));
+    let result;
+    try {
+      result = await conn.query(`SELECT * FROM read_parquet('${path}') LIMIT 5`);
+    } finally {
+      await db.dropFile(path);
+    }
     const columns = result.schema.fields.map((field) => field.name);
     const lines = [columns.join("\t")];
     for (const row of result.toArray()) {
