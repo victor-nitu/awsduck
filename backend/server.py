@@ -14,8 +14,9 @@ import html
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
-from . import query, schema
+from . import query, schema, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
@@ -80,7 +81,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
-        if self.path == "/api/sql":
+        if self.path == "/api/uploads/prepare":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 1 or length > 4096:
+                    raise ValueError("invalid request size")
+                body = json.loads(self.rfile.read(length))
+                result = uploads.prepare_upload(body["name"])
+                self._send(200, json.dumps(result).encode(), "application/json")
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
+                self._send(400, str(e).encode(), "text/plain; charset=utf-8")
+            except Exception as e:
+                self._send(502, str(e).encode(), "text/plain; charset=utf-8")
+        elif self.path == "/api/sql":
             length = int(self.headers.get("Content-Length", 0))
             sql = self.rfile.read(length).decode("utf-8")
             try:
@@ -98,6 +111,25 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(parquet)
         else:
             self._send(404, b"not found", "text/plain")
+
+    def do_PUT(self):
+        path = urlsplit(self.path).path
+        if not path.startswith("/api/uploads/"):
+            self._send(404, b"not found", "text/plain")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+            if length < 0:
+                raise ValueError("Content-Length is required")
+            name = unquote(path[len("/api/uploads/"):])
+            uploads.save_local(name, self.rfile, length)
+            self._send(201, b"uploaded", "text/plain; charset=utf-8")
+        except FileExistsError:
+            self._send(409, b"revision already exists", "text/plain; charset=utf-8")
+        except ValueError as e:
+            self._send(400, str(e).encode(), "text/plain; charset=utf-8")
+        except OSError as e:
+            self._send(500, str(e).encode(), "text/plain; charset=utf-8")
 
 
 def main():

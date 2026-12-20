@@ -21,6 +21,26 @@
   </section>
 
   <section class="card">
+    <h2>Upload a file</h2>
+    <p class="hint">Preview the first five lines or rows before uploading. A matching name gets the next +1 revision.</p>
+    <input id="upload-file" type="file" />
+    <button id="preview-upload" type="button">Preview upload</button>
+    <div id="upload-status" role="status" aria-live="polite"></div>
+    <progress id="upload-progress" max="100" value="0" hidden></progress>
+  </section>
+
+  <dialog id="upload-dialog">
+    <h2>Confirm upload</h2>
+    <p id="preview-file-name"></p>
+    <pre id="upload-preview"></pre>
+    <p class="hint" id="preview-note"></p>
+    <div class="dialog-actions">
+      <button id="cancel-upload" type="button">Cancel</button>
+      <button id="confirm-upload" type="button">Upload file</button>
+    </div>
+  </dialog>
+
+  <section class="card">
     <h2>Server query <span class="hint">(runs on the backend, result loaded into duckdb-wasm as <code>result</code>)</span></h2>
     <textarea id="sql-server" rows="4" spellcheck="false">SELECT * FROM sample LIMIT 10</textarea>
     <button id="run-server">Run on server</button>

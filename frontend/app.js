@@ -1,5 +1,6 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import "htmx.org";
+import { initUploader } from "./uploader.js";
 
 const ROW_CAP = 500;
 
@@ -114,6 +115,7 @@ async function runClientQuery() {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  initUploader(() => ({ db, conn }));
   document.getElementById("run-server").addEventListener("click", runServerQuery);
   document.getElementById("run-client").addEventListener("click", runClientQuery);
   try {

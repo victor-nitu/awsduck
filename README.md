@@ -6,6 +6,9 @@ Vanilla-stdlib Python backend + HTMX frontend with a browser-side DuckDB-WASM.
   dependency (storage layer). Modules are self-contained and expose
   `handler(event, context)` so they can be lifted into individual Lambdas.
 - **Storage**: `data/app.db` (DuckDB file), table `sample`, opened read-only.
+- **Uploads**: local `uploads/` by default, or direct browser upload to S3-compatible
+  object storage through a two-hour presigned PUT URL. Uploads are stored as files;
+  they are not added to the `sample` table yet.
 - **Frontend**: HTMX + duckdb-wasm, bundled with esbuild via npm. No framework.
 
 ## Setup
@@ -39,6 +42,39 @@ make run    # or: uv run python3 -m backend.server  ->  http://127.0.0.1:8000
 |---|---|---|
 | `/api/schema` | GET | JSON column list of `sample` (HTML fragment when `HX-Request` header present) |
 | `/api/sql` | POST | Body = raw SQL, executed read-only; returns result as parquet bytes. 400 + error text on bad SQL |
+| `/api/uploads/prepare` | POST | JSON `{ "name": "file.csv" }`; chooses a free revision and returns an upload URL and headers |
+| `/api/uploads/<name>` | PUT | Local mode only; streams a file to `uploads/` with exclusive creation |
+
+## File uploads
+
+Choose a file and click **Preview upload**. UTF-8 text files show their first five
+lines; Parquet files show their first five rows using the existing DuckDB WASM
+runtime. Confirm in the dialog to start the upload. A progress bar reports bytes
+sent. When a name exists, the next upload is named `file+1.csv`, then
+`file+2.csv`, and so on. A collision during upload is retried with a new revision.
+
+Local storage is the default. Set `AWSDUCK_UPLOAD_DIR` to change the destination.
+The directory is created as needed and is ignored by Git when it is `uploads/`.
+
+For S3-compatible storage, set these environment variables on the **server**:
+
+| Variable | Purpose |
+|---|---|
+| `AWSDUCK_STORAGE=s3` | Select S3 mode |
+| `AWSDUCK_S3_ENDPOINT` | HTTP(S) origin, such as `https://objects.example.com` (path-style bucket URLs) |
+| `AWSDUCK_S3_BUCKET` | Bucket name |
+| `AWSDUCK_S3_REGION` | Signing region; defaults to `us-east-1` |
+| `AWSDUCK_S3_PREFIX` | Object prefix; defaults to `uploads/` |
+| `AWS_ACCESS_KEY_ID` | Server-side access key |
+| `AWS_SECRET_ACCESS_KEY` | Server-side secret key |
+| `AWS_SESSION_TOKEN` | Optional session token |
+
+The credentials stay on the server. They need `ListBucket` for the configured
+prefix and `PutObject` for its objects. The bucket must allow browser CORS from
+the app origin for `PUT`, including the `If-None-Match` and `Content-Type`
+request headers. The browser sends `If-None-Match: *` to prevent an existing
+revision from being overwritten. The S3-compatible service must support this
+conditional PUT behavior. Presigned URLs expire after 7200 seconds.
 
 ## How querying works
 
